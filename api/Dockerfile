@@ -3,6 +3,15 @@
 # env.properties on the server; nothing environment-specific is baked in. The base image carries the FRG
 # certificates the legacy image imported.
 FROM crsk-docker-private.rmb.co.za/base/openjdk:25-crsk
+
+# The build stops here unless the base image carries at least this Java release: the first Temurin 25
+# with the fix for the Base64 decoder memory corruption (Java4Shell). A build agent holding an older
+# copy of the 25-crsk tag fails instead of shipping the vulnerable runtime.
+ARG JAVA_MIN_RELEASE=25.0.5.1
+RUN RELEASE=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.version = //p') \
+    && echo "Java runtime $RELEASE, minimum $JAVA_MIN_RELEASE" \
+    && test "$(printf '%s\n' "$JAVA_MIN_RELEASE" "$RELEASE" | sort -V | head -1)" = "$JAVA_MIN_RELEASE"
+
 WORKDIR /app
 COPY target/daf-api.jar daf-api.jar
 EXPOSE 8080
