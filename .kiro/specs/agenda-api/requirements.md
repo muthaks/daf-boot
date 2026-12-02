@@ -84,6 +84,7 @@ A booking or move onto a date with no meeting SHALL create one the same way.
 4.6 Updating a meeting SHALL be refused once it is Held, Closed or Cancelled. A date change SHALL recompute the cut-off. A cut-off sent explicitly SHALL override it.
 4.7 WHEN a meeting edit leaves sent invitations out of date, THE API SHALL attempt the invitation update itself. A failed update SHALL leave the edit saved and the update pending.
 4.8 THE committee cut-off SHALL be the last configured cut-off weekday strictly before the meeting date at the configured time. The default is Thursday 17:00.
+4.9 A Draft meeting SHALL become Scheduled when it has at least one active Approved item and no active item that is Captured, Confirmed, Submitted, Returned or Reviewed. A Scheduled meeting SHALL return to Draft as soon as that no longer holds. Nobody sets the status directly: it SHALL be recalculated after a booking, a move (both meetings), an approval, a rejection, a re-open, a removal (including the cut-off job), a linked document and a reinstatement, and each change SHALL be recorded on the meeting as a `MeetingStatus` action. A legacy Compiled meeting SHALL become Scheduled under the same rule and otherwise keep its status. Held, Closed, Cancelled and legacy Locked meetings SHALL keep their status. A Scheduled meeting SHALL allow everything a Draft meeting allows.
 
 ## 5. Booking
 
@@ -121,7 +122,7 @@ A booking or move onto a date with no meeting SHALL create one the same way.
 7.3 An item without participant rows SHALL be evaluated from its legacy roster columns (Chair, IndependentMember, PortfolioCce1/2, BusinessRep1, SeniorBusinessRep, LecRep, EqMemberFrmExec, Scribe). Scribe counts for neither quorum nor voting.
 7.4 The owner MAY ask for an exception when all of these hold:
 - the item is active and Captured, Confirmed or Returned
-- the meeting is Draft or Compiled
+- the meeting is Draft, Scheduled or Compiled
 - no exception is Requested or Approved
 - quorum is not met
 
@@ -184,7 +185,7 @@ It SHALL set Reviewed and mail the chair, the meeting secretary and the analysts
 
 It takes an optional reason and has no status precondition (G18).
 9.11 Edit SHALL be refused on Submitted, Reviewed, Approved, Rejected or Removed items and on Locked, Held or Closed meetings. It SHALL re-validate the team, slot and lateness.
-9.12 Reviewer reassignment SHALL be allowed only on an active Submitted item on a Draft or Compiled meeting, by the committee's secretariat member or chair. It SHALL require:
+9.12 Reviewer reassignment SHALL be allowed only on an active Submitted item on a Draft, Scheduled or Compiled meeting, by the committee's secretariat member or chair. It SHALL require:
 - a directory reviewer id and name, each at most 255 characters
 - a reason of at most 1,000 characters
 - the expected current reviewer, to detect concurrent change
@@ -192,7 +193,7 @@ It takes an optional reason and has no status precondition (G18).
 Picking the same reviewer SHALL return the item unchanged when the expected reviewer is stale. Otherwise it SHALL be refused. The new team SHALL pass section 6.
 9.13 Moving an item and changing its roster SHALL be allowed to the owner or the assigned review analyst while all of these hold:
 - the item is Captured, Confirmed, Submitted, Returned or Reviewed
-- the meeting is Draft or Compiled
+- the meeting is Draft, Scheduled or Compiled
 - the item is active
 
 A move SHALL keep the duration, follow 5.1–5.6, refuse an unchanged slot and clear the number when the meeting changes. A roster change SHALL never drop an already-listed attendee e-mail. Both SHALL be recorded and, once submitted, mailed to the reviewer and secretary.
@@ -235,7 +236,7 @@ User ids SHALL be resolved to AD mail addresses, falling back to the id.
 12.1 Cancel SHALL require Secretary or Chairperson and a reason, and SHALL be refused once Held, Closed or Cancelled. Every item event and any legacy meeting event SHALL be cancelled first. Any failure SHALL keep the meeting active and refuse with 409.
 12.2 A cancelled meeting SHALL record who, when and why. The attendee e-mails captured on its items SHALL be mailed (G12).
 12.3 Reinstate SHALL be allowed only on a Cancelled meeting, by Secretary or Chairperson, with a reason of at most 1,000 characters. It SHALL:
-- restore Draft
+- restore Draft, then apply 4.9 (Scheduled when every item on it is already approved)
 - clear lock, event, Teams link and invitation state on the meeting and its items
 - keep the cancellation record, items, papers, approvals and numbers
 - send nothing

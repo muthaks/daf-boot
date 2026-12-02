@@ -1037,7 +1037,8 @@ public class AgendaServiceImplBrsTest {
         item.setItemStatus("Approved");
         item.setAgendaNumber("3.1");
         AgendaMeetingDTO restored = service.reinstateMeeting(10, "  Committee is available again  ", "sec");
-        assertEquals("Draft", restored.getStatus());
+        // Back as Draft, and Scheduled straight away because its only item is already approved.
+        assertEquals("Scheduled", restored.getStatus());
         assertNull(restored.getGraphEventId());
         assertNull(restored.getTeamsJoinUrl());
         assertNull(restored.getInvitationSentOn());
@@ -1055,13 +1056,18 @@ public class AgendaServiceImplBrsTest {
         verify(repository, never()).saveItem(any());
         verify(repository, never()).saveDocument(any());
         ArgumentCaptor<ApprovalForumAgwAgendaWorkflowActionEntity> audit = ArgumentCaptor.forClass(ApprovalForumAgwAgendaWorkflowActionEntity.class);
-        verify(repository).saveWorkflowAction(audit.capture());
-        assertEquals("Reinstate", audit.getValue().getAction());
-        assertEquals("Cancelled", audit.getValue().getFromStatus());
-        assertEquals("Draft", audit.getValue().getToStatus());
-        assertEquals("Committee is available again", audit.getValue().getComments());
-        assertEquals("sec", audit.getValue().getCreatedBy());
-        assertNotNull(audit.getValue().getCreatedOn());
+        verify(repository, times(2)).saveWorkflowAction(audit.capture());
+        ApprovalForumAgwAgendaWorkflowActionEntity reinstate = audit.getAllValues().get(0);
+        assertEquals("Reinstate", reinstate.getAction());
+        assertEquals("Cancelled", reinstate.getFromStatus());
+        assertEquals("Draft", reinstate.getToStatus());
+        assertEquals("Committee is available again", reinstate.getComments());
+        assertEquals("sec", reinstate.getCreatedBy());
+        assertNotNull(reinstate.getCreatedOn());
+        ApprovalForumAgwAgendaWorkflowActionEntity scheduled = audit.getAllValues().get(1);
+        assertEquals("MeetingStatus", scheduled.getAction());
+        assertEquals("Draft", scheduled.getFromStatus());
+        assertEquals("Scheduled", scheduled.getToStatus());
         verifyNoInteractions(calendarService, mailService);
     }
 
@@ -1126,7 +1132,7 @@ public class AgendaServiceImplBrsTest {
         assertNull(request.getValue().getExistingEventId());
         assertEquals(meeting.getCancelledOn(), request.getValue().getCancelledOn());
         assertEquals("new-event", item.getGraphEventId());
-        assertEquals("Draft", sent.getStatus());
+        assertEquals("Scheduled", sent.getStatus(), "its only item is approved; sending changes no status");
         assertEquals("https://teams.example.test/new", item.getTeamsJoinUrl());
         verify(calendarService, never()).cancelEvent(any(), any());
         verifyNoInteractions(mailService);
@@ -1273,7 +1279,7 @@ public class AgendaServiceImplBrsTest {
         assertEquals("Approved", approved.getItemStatus());
         assertEquals("3.2", approved.getAgendaNumber(), "the 10:00 item follows the 09:00 item whatever the approval order");
         assertEquals("3.1", earlier.getAgendaNumber());
-        assertEquals("Draft", meeting.getStatus(), "numbering on approval does not compile or lock anything");
+        assertEquals("Scheduled", meeting.getStatus(), "every item is approved, so the meeting is Scheduled; nothing is compiled or locked");
         ArgumentCaptor<AgendaItemDTO> mailed = ArgumentCaptor.forClass(AgendaItemDTO.class);
         verify(mailService).sendItemApprovedMail(mailed.capture());
         assertEquals("3.2", mailed.getValue().getAgendaNumber());
@@ -1305,8 +1311,9 @@ public class AgendaServiceImplBrsTest {
         assertNull(item.getAgendaNumber());
         assertEquals("3.1", later.getAgendaNumber());
         ArgumentCaptor<ApprovalForumAgwAgendaWorkflowActionEntity> audit = ArgumentCaptor.forClass(ApprovalForumAgwAgendaWorkflowActionEntity.class);
-        verify(repository, times(2)).saveWorkflowAction(audit.capture());
-        assertEquals(Arrays.asList("InvitationCancelled", "Remove"), audit.getAllValues().stream().map(ApprovalForumAgwAgendaWorkflowActionEntity::getAction).collect(java.util.stream.Collectors.toList()));
+        verify(repository, times(3)).saveWorkflowAction(audit.capture());
+        assertEquals(Arrays.asList("InvitationCancelled", "Remove", "MeetingStatus"), audit.getAllValues().stream().map(ApprovalForumAgwAgendaWorkflowActionEntity::getAction).collect(java.util.stream.Collectors.toList()));
+        assertEquals("Scheduled", meeting.getStatus(), "only the approved 10:00 item is left");
     }
 
     @Test

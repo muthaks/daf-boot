@@ -342,7 +342,7 @@ Exact declarations used by the endpoints above.
 
 ## Item and committee scope rules
 
-Source: `api/src/main/java/za/co/rmb/approvalforum/service/impl/AgendaServiceImpl.java`. SHA-256: `c8e9a8d36aed03cbdc9cb1debb73a5bcf452fb2b4084188e67e4702a6fe2af59`.
+Source: `api/src/main/java/za/co/rmb/approvalforum/service/impl/AgendaServiceImpl.java`. SHA-256: `8e8cb074e134ed162a9f1e9f95e73932e902d21341b016887085eac7c140fd4a`.
 
 ```java
     private boolean decidesFor(ApprovalForumAgcAgendaCommitteeEntity committee, String user, AgendaAccess access) {
@@ -496,7 +496,7 @@ Source: `api/src/main/java/za/co/rmb/approvalforum/service/impl/AgendaServiceImp
             return false;
         }
         ApprovalForumAgmAgendaMeetingEntity meeting = item.getAgmAgendaMeetingByAgmId();
-        if (meeting == null || !(MEETING_DRAFT.equals(meeting.getStatus()) || MEETING_COMPILED.equals(meeting.getStatus()))) {
+        if (!isOpenMeeting(meeting)) {
             return false;
         }
         AgendaAccess roles = access == null ? AgendaAccess.none() : access;
@@ -528,7 +528,7 @@ Source: `api/src/main/java/za/co/rmb/approvalforum/service/impl/AgendaServiceImp
         ApprovalForumAgiAgendaItemEntity item = agendaRepository.getItem(agiId);
         if (item == null || !item.isActive() || !STATUS_SUBMITTED.equals(item.getItemStatus())) return false;
         ApprovalForumAgmAgendaMeetingEntity meeting = item.getAgmAgendaMeetingByAgmId();
-        if (meeting == null || (!MEETING_DRAFT.equals(meeting.getStatus()) && !MEETING_COMPILED.equals(meeting.getStatus()))) return false;
+        if (!isOpenMeeting(meeting)) return false;
         AgendaAccess roles = access == null ? AgendaAccess.none() : access;
         ApprovalForumAgcAgendaCommitteeEntity committee = committeeOf(item);
         return (roles.isSecretary() && servesAsSecretary(committee, user))

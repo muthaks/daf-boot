@@ -37,8 +37,8 @@ Two layers decide every call.
 | `decidesFor` | (Secretary role and serves as secretary) or (Chairperson role and serves as chair) |
 | `canCaptureOutcome` | same as `decidesFor` |
 | `canEditParticipants` | owner while not Held, or `decidesFor` |
-| `canChangeSchedule` | item active and Captured/Confirmed/Submitted/Returned/Reviewed, meeting Draft/Compiled, and owner or (reviewer role and assigned reviewer) |
-| `canReassignReviewer` | item active and Submitted, meeting Draft/Compiled, and `decidesFor` |
+| `canChangeSchedule` | item active and Captured/Confirmed/Submitted/Returned/Reviewed, meeting Draft/Scheduled/Compiled, and owner or (reviewer role and assigned reviewer) |
+| `canReassignReviewer` | item active and Submitted, meeting Draft/Scheduled/Compiled, and `decidesFor` |
 | `decidesForMeeting` / `decidesForCommittee` | `decidesFor` on the meeting's or the committee's own record |
 | `canViewDocument` | `canView` on the document's item |
 | `canCloseCondition` | `decidesFor` on the condition's item's committee |
@@ -69,17 +69,19 @@ Separation of duties is a third, role-independent check: `AgendaTeamValidation.r
 | any (meeting not Held) | remove | Removed | event cancelled; renumber if was Approved |
 | Captured (past cut-off) | cut-off job | Removed | actor `SYSTEM` |
 
-Editable statuses (`updateItem`): Captured, Confirmed, Returned. Schedule/roster may change in Captured, Confirmed, Submitted, Returned and Reviewed while the meeting is Draft or Compiled.
+Editable statuses (`updateItem`): Captured, Confirmed, Returned. Schedule/roster may change in Captured, Confirmed, Submitted, Returned and Reviewed while the meeting is Draft, Scheduled or Compiled.
 
 ### Meeting (`AGM.Status`)
 
 | From | Action | To | Conditions |
 | --- | --- | --- | --- |
 | — | create / first booking | Draft | date not past, committee effective, unique per committee and date |
-| Draft (or legacy Compiled/Locked) | update | same | not Held/Closed/Cancelled; invitations auto-updated |
-| Draft, Compiled, Locked | cancel | Cancelled | reason; every event cancelled first |
-| Cancelled | reinstate | Draft | reason ≤ 1,000; invitation state cleared |
-| Draft, Compiled, Locked | mark held | Held | sitting ended |
+| Draft, Scheduled (or legacy Compiled/Locked) | update | same | not Held/Closed/Cancelled; invitations auto-updated |
+| Draft, Scheduled, Compiled, Locked | cancel | Cancelled | reason; every event cancelled first |
+| Cancelled | reinstate | Draft, then Scheduled if every item is approved | reason ≤ 1,000; invitation state cleared |
+| Draft (or legacy Compiled) | an item is approved, rejected, removed or moved out | Scheduled | at least one approved item and none Captured/Confirmed/Submitted/Returned/Reviewed (requirement 4.9) |
+| Scheduled | an item is booked or moved in, re-opened or reset to Confirmed | Draft | an item is waiting again, or no approved item is left |
+| Draft, Scheduled, Compiled, Locked | mark held | Held | sitting ended |
 | Held | close | Closed | every approved item signed off with a decision |
 | Closed | re-open | Held | reason; recorded as override |
 

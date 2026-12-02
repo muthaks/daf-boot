@@ -243,7 +243,7 @@ public interface AgendaService {
 
 ## Implementation
 
-Source: `api/src/main/java/za/co/rmb/approvalforum/service/impl/AgendaServiceImpl.java`. SHA-256: `c8e9a8d36aed03cbdc9cb1debb73a5bcf452fb2b4084188e67e4702a6fe2af59`.
+Source: `api/src/main/java/za/co/rmb/approvalforum/service/impl/AgendaServiceImpl.java`. SHA-256: `8e8cb074e134ed162a9f1e9f95e73932e902d21341b016887085eac7c140fd4a`.
 ```java
     private static final Logger logger = LoggerFactory.getLogger(AgendaServiceImpl.class);
 ```
@@ -289,11 +289,16 @@ Source: `api/src/main/java/za/co/rmb/approvalforum/service/impl/AgendaServiceImp
     static final String DOC_SUPERSEDED = "Superseded";
 ```
 ```java
-    // Meeting lifecycle (BRS section 6.2): Draft -> Held -> Closed, or Cancelled before Held. Each
-    // item is frozen when it is approved, so there is no agenda lock; Compiled and Locked remain only
-    // as statuses of meetings from before that rule and behave like Draft. A Closed record is only
-    // re-opened through an audited chairperson/secretary correction (RULE-015).
+    // Meeting lifecycle (BRS section 6.2): Draft -> Scheduled -> Held -> Closed, or Cancelled before Held.
+    // Scheduled is not set by anyone: the meeting is Scheduled while it has at least one approved item
+    // and no item waiting (Captured, Confirmed, Submitted, Returned or Reviewed), and Draft otherwise
+    // (refreshMeetingStatus). Each item is frozen when it is approved, so there is no agenda lock;
+    // Compiled and Locked remain only as statuses of meetings from before that rule and behave like
+    // Draft. A Closed record is only re-opened through an audited chairperson/secretary correction (RULE-015).
     static final String MEETING_DRAFT = "Draft";
+```
+```java
+    static final String MEETING_SCHEDULED = "Scheduled";
 ```
 ```java
     static final String MEETING_COMPILED = "Compiled";
@@ -343,6 +348,9 @@ Source: `api/src/main/java/za/co/rmb/approvalforum/service/impl/AgendaServiceImp
 ```
 ```java
     static final String ACTION_RESCHEDULE = "Reschedule";
+```
+```java
+    static final String ACTION_MEETING_STATUS = "MeetingStatus";
 ```
 ```java
     static final String ACTION_ROSTER_CHANGED = "RosterChanged";
@@ -768,6 +776,8 @@ Source: `api/src/main/java/za/co/rmb/approvalforum/service/impl/AgendaServiceImp
             agendaRepository.saveItem(item);
         }
         recordAction(null, agmId, "Reinstate", MEETING_CANCELLED, MEETING_DRAFT, reason.trim(), false, null, user);
+        // Back as Draft; Scheduled straight away if every item on it is already approved.
+        refreshMeetingStatus(meeting, user);
         // Reinstatement changes no items or document decisions, and sends nothing to attendees.
         return toMeetingDTO(meeting, true);
     }
@@ -949,6 +959,8 @@ Source: `api/src/main/java/za/co/rmb/approvalforum/service/impl/AgendaServiceImp
             }
             item = agendaRepository.saveItem(item);
         }
+        // A new item is waiting for its paper: a Scheduled meeting goes back to Draft.
+        refreshMeetingStatus(meeting, user);
 
         if (request.getDraftId() != null) {
             // Booked from a saved draft: the draft has done its job.
@@ -996,8 +1008,42 @@ Source: `api/src/main/java/za/co/rmb/approvalforum/service/impl/AgendaServiceImp
 ```
 ```java
     private boolean meetingOpen(ApprovalForumAgiAgendaItemEntity item) {
-        ApprovalForumAgmAgendaMeetingEntity meeting = item.getAgmAgendaMeetingByAgmId();
-        return meeting != null && (MEETING_DRAFT.equals(meeting.getStatus()) || MEETING_COMPILED.equals(meeting.getStatus()));
+        return isOpenMeeting(item.getAgmAgendaMeetingByAgmId());
+    }
+```
+```java
+    /** Not yet held, closed, cancelled or (legacy) locked: Draft, Scheduled or the legacy Compiled. */
+    private static boolean isOpenMeeting(ApprovalForumAgmAgendaMeetingEntity meeting) {
+        return meeting != null && (MEETING_DRAFT.equals(meeting.getStatus())
+                || MEETING_SCHEDULED.equals(meeting.getStatus()) || MEETING_COMPILED.equals(meeting.getStatus()));
+    }
+```
+```java
+    /**
+     * A meeting is Scheduled while it has at least one approved item and no item waiting for papers,
+     * review or approval; otherwise it is Draft. Called after anything that adds an item to a meeting,
+     * takes one off it or changes whether an item is approved. Held, Closed, Cancelled and legacy Locked
+     * meetings are left as they are; a legacy Compiled meeting becomes Scheduled once all its items are
+     * approved. The change is recorded on the meeting's history.
+     */
+    private void refreshMeetingStatus(ApprovalForumAgmAgendaMeetingEntity meeting, String user) {
+        if (!isOpenMeeting(meeting)) return;
+        boolean approved = false;
+        boolean waiting = false;
+        for (ApprovalForumAgiAgendaItemEntity other : agendaRepository.getItemsForMeeting(meeting.getAgmId())) {
+            if (!other.isActive()) continue;
+            if (STATUS_APPROVED.equals(other.getItemStatus())) approved = true;
+            else if (SCHEDULE_OPEN_STATUSES.contains(other.getItemStatus())) waiting = true;
+        }
+        String from = meeting.getStatus();
+        String to = approved && !waiting ? MEETING_SCHEDULED : MEETING_DRAFT;
+        if (to.equals(from) || (MEETING_COMPILED.equals(from) && MEETING_DRAFT.equals(to))) return;
+        meeting.setStatus(to);
+        agendaRepository.saveMeeting(meeting);
+        recordAction(null, meeting.getAgmId(), ACTION_MEETING_STATUS, from, to,
+                MEETING_SCHEDULED.equals(to) ? "Every item on the agenda is approved"
+                        : "An item on the agenda is waiting for papers, review or approval",
+                false, null, user);
     }
 ```
 ```java
@@ -1399,7 +1445,7 @@ Source: `api/src/main/java/za/co/rmb/approvalforum/service/impl/AgendaServiceImp
             return false;
         }
         ApprovalForumAgmAgendaMeetingEntity meeting = item.getAgmAgendaMeetingByAgmId();
-        if (meeting == null || !(MEETING_DRAFT.equals(meeting.getStatus()) || MEETING_COMPILED.equals(meeting.getStatus()))) {
+        if (!isOpenMeeting(meeting)) {
             return false;
         }
         AgendaAccess roles = access == null ? AgendaAccess.none() : access;
@@ -1478,11 +1524,13 @@ Source: `api/src/main/java/za/co/rmb/approvalforum/service/impl/AgendaServiceImp
         item.setStartTime(slot.getStartTime());
         item.setEndTime(slot.getEndTime());
         if (!sameMeeting) {
-            // The running order number belonged to the old meeting; the new one numbers it when compiled.
+            // The running order number belonged to the old meeting; the new one numbers it at approval.
             item.setAgendaNumber(null);
         }
         applyLateSubmission(item, to, lateReason);
         item = agendaRepository.saveItem(item);
+        refreshMeetingStatus(to, user);
+        if (!sameMeeting) refreshMeetingStatus(from, user);
 
         String status = item.getItemStatus();
         String comment = "Moved from " + was + " to " + describeSlot(to, item.getStartTime(), item.getEndTime())
@@ -1747,7 +1795,10 @@ Source: `api/src/main/java/za/co/rmb/approvalforum/service/impl/AgendaServiceImp
 
         // A booked slot is only confirmed once the credit paper is uploaded.
         item.setItemStatus(STATUS_CONFIRMED);
-        AgendaItemDTO saved = toItemDTO(agendaRepository.saveItem(item), true);
+        item = agendaRepository.saveItem(item);
+        // Gap G7: this can turn an Approved item back to Confirmed, so the meeting may no longer be Scheduled.
+        refreshMeetingStatus(item.getAgmAgendaMeetingByAgmId(), user);
+        AgendaItemDTO saved = toItemDTO(item, true);
         try {
             agendaMailService.sendItemConfirmedMail(saved);
         } catch (Exception ex) {
@@ -2072,7 +2123,7 @@ Source: `api/src/main/java/za/co/rmb/approvalforum/service/impl/AgendaServiceImp
         ApprovalForumAgiAgendaItemEntity item = agendaRepository.getItem(agiId);
         if (item == null || !item.isActive() || !STATUS_SUBMITTED.equals(item.getItemStatus())) return false;
         ApprovalForumAgmAgendaMeetingEntity meeting = item.getAgmAgendaMeetingByAgmId();
-        if (meeting == null || (!MEETING_DRAFT.equals(meeting.getStatus()) && !MEETING_COMPILED.equals(meeting.getStatus()))) return false;
+        if (!isOpenMeeting(meeting)) return false;
         AgendaAccess roles = access == null ? AgendaAccess.none() : access;
         ApprovalForumAgcAgendaCommitteeEntity committee = committeeOf(item);
         return (roles.isSecretary() && servesAsSecretary(committee, user))
@@ -2177,6 +2228,7 @@ Source: `api/src/main/java/za/co/rmb/approvalforum/service/impl/AgendaServiceImp
         // Approval puts the item on the agenda at its booked slot: numbers follow start time.
         renumberAgenda(item.getAgmAgendaMeetingByAgmId());
         recordAction(agiId, null, ACTION_APPROVE, from, STATUS_APPROVED, comments, false, null, user);
+        refreshMeetingStatus(item.getAgmAgendaMeetingByAgmId(), user);
         AgendaItemDTO saved = toItemDTO(item, true);
         try {
             agendaMailService.sendItemApprovedMail(saved);
@@ -2201,6 +2253,7 @@ Source: `api/src/main/java/za/co/rmb/approvalforum/service/impl/AgendaServiceImp
         item.setItemStatus(STATUS_REJECTED);
         item = agendaRepository.saveItem(item);
         recordAction(agiId, null, ACTION_REJECT, from, STATUS_REJECTED, reason, false, null, user);
+        refreshMeetingStatus(item.getAgmAgendaMeetingByAgmId(), user);
         AgendaItemDTO saved = toItemDTO(item, true);
         try {
             agendaMailService.sendItemRejectedMail(saved, reason);
@@ -2235,6 +2288,7 @@ Source: `api/src/main/java/za/co/rmb/approvalforum/service/impl/AgendaServiceImp
         item = agendaRepository.saveItem(item);
         if (wasOnAgenda) renumberAgenda(meeting);
         recordAction(agiId, null, ACTION_REOPEN, from, to, reason, override, override ? reason : null, user);
+        refreshMeetingStatus(meeting, user);
         return toItemDTO(item, true);
     }
 ```
@@ -2325,9 +2379,11 @@ Source: `api/src/main/java/za/co/rmb/approvalforum/service/impl/AgendaServiceImp
         boolean wasOnAgenda = STATUS_APPROVED.equals(from);
         if (wasOnAgenda) item.setAgendaNumber(null);
         item.setItemStatus(STATUS_REMOVED);
-        AgendaItemDTO saved = toItemDTO(agendaRepository.saveItem(item), false);
+        item = agendaRepository.saveItem(item);
         if (wasOnAgenda) renumberAgenda(item.getAgmAgendaMeetingByAgmId());
         recordAction(agiId, null, ACTION_REMOVE, from, STATUS_REMOVED, reason, false, null, user);
+        refreshMeetingStatus(item.getAgmAgendaMeetingByAgmId(), user);
+        AgendaItemDTO saved = toItemDTO(item, false);
         try {
             agendaMailService.sendItemRemovedMail(saved);
         } catch (Exception ex) {
